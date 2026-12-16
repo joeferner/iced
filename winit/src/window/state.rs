@@ -26,7 +26,10 @@ where
     default_theme: P::Theme,
     style: theme::Style,
     ready: bool,
-    a11y_ready: bool,
+    /// The root of the window's accessibility tree, once it has an adapter.
+    #[cfg(feature = "a11y")]
+    a11y_root: Option<u64>,
+    focused: bool,
 }
 
 impl<P: Program> Debug for State<P>
@@ -85,20 +88,42 @@ where
             style,
 
             ready: true,
-            a11y_ready: cfg!(not(feature = "a11y")),
+            #[cfg(feature = "a11y")]
+            a11y_root: None,
+            focused: false,
         }
     }
 
     pub(crate) fn is_ready(&self) -> bool {
-        self.ready && self.a11y_ready
+        #[cfg(feature = "a11y")]
+        if self.a11y_root.is_none() {
+            return false;
+        }
+
+        self.ready
     }
 
     pub(crate) fn set_ready(&mut self, ready: bool) {
         self.ready = ready;
     }
 
-    pub(crate) fn set_a11y_ready(&mut self, ready: bool) {
-        self.a11y_ready = ready;
+    #[cfg(feature = "a11y")]
+    pub(crate) fn a11y_root(&self) -> Option<u64> {
+        self.a11y_root
+    }
+
+    #[cfg(feature = "a11y")]
+    pub(crate) fn set_a11y_root(&mut self, root: u64) {
+        self.a11y_root = Some(root);
+    }
+
+    /// Whether the window has the keyboard focus.
+    pub(crate) fn is_focused(&self) -> bool {
+        self.focused
+    }
+
+    pub(crate) fn set_focused(&mut self, focused: bool) {
+        self.focused = focused;
     }
 
     pub fn viewport(&self) -> &Viewport {
@@ -211,6 +236,9 @@ where
                 ..
             } => {
                 self.cursor_position = None;
+            }
+            WindowEvent::Focused(focused) => {
+                self.focused = *focused;
             }
             WindowEvent::ModifiersChanged(new_modifiers) => {
                 self.modifiers = new_modifiers.state();

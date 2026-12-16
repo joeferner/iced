@@ -497,6 +497,12 @@ impl SctkEvent {
                 surface,
             } => match variant {
                 KeyboardEventVariant::Leave(surface) => {
+                    if let Some(window) = surface_ids
+                        .get(&surface.id())
+                        .and_then(|id| window_manager.get_mut(id.inner()))
+                    {
+                        window.state.set_focused(false);
+                    }
                     if let Some(e) =
                         surface_ids.get(&surface.id()).and_then(|id| match id {
                             SurfaceIdWrapper::LayerSurface(_id) => Some(
@@ -558,6 +564,12 @@ impl SctkEvent {
                     ))
                 }
                 KeyboardEventVariant::Enter(surface) => {
+                    if let Some(window) = surface_ids
+                        .get(&surface.id())
+                        .and_then(|id| window_manager.get_mut(id.inner()))
+                    {
+                        window.state.set_focused(true);
+                    }
                     if let Some(e) =
                         surface_ids.get(&surface.id()).and_then(|id| {
                             match id {
@@ -730,6 +742,8 @@ impl SctkEvent {
             } => match variant {
                 LayerSurfaceEventVariant::Done => {
                     if let Some(id) = surface_ids.remove(&surface.id()) {
+                        #[cfg(feature = "a11y")]
+                        remove_adapter(control_sender, id.inner());
                         if let Some(w) = window_manager.remove(id.inner()) {
                             clipboard.register_dnd_destination(
                                 DndSurface(Arc::new(Box::new(w.raw.clone()))),
@@ -928,6 +942,8 @@ impl SctkEvent {
                     PopupEventVariant::Done => {
                         if let Some(e) =
                             surface_ids.remove(&surface.id()).map(|id| {
+                                #[cfg(feature = "a11y")]
+                                remove_adapter(control_sender, id.inner());
                                 if let Some(w) =
                                     window_manager.remove(id.inner())
                                 {
@@ -1364,6 +1380,8 @@ impl SctkEvent {
             }
             SctkEvent::SessionLockSurfaceDone { surface } => {
                 if let Some(id) = surface_ids.remove(&surface.id()) {
+                    #[cfg(feature = "a11y")]
+                    remove_adapter(control_sender, id.inner());
                     _ = window_manager.remove(id.inner());
                 }
             }
@@ -1645,6 +1663,8 @@ impl SctkEvent {
                         surface_ids.remove(&instance.wl_surface.id())
                     {
                         _ = user_interfaces.remove(&id_wrapper.inner());
+                        #[cfg(feature = "a11y")]
+                        remove_adapter(control_sender, id_wrapper.inner());
 
                         if let Some(w) =
                             window_manager.remove(id_wrapper.inner())
@@ -1720,6 +1740,15 @@ impl SctkEvent {
             )),
         }
     }
+}
+
+/// Removes a surface from what assistive technologies see.
+#[cfg(feature = "a11y")]
+fn remove_adapter(
+    control_sender: &mut mpsc::UnboundedSender<Control>,
+    id: window::Id,
+) {
+    _ = control_sender.start_send(Control::Cleanup(id)).ok();
 }
 
 fn keysym_to_vkey_location(keysym: Keysym) -> (Key, Location) {
