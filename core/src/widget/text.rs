@@ -754,7 +754,7 @@ where
     ) -> iced_accessibility::A11yTree {
         use iced_accessibility::{
             A11yTree,
-            accesskit::{Live, Node, Rect, Role},
+            accesskit::{Node, Rect, Role},
         };
 
         let Rectangle {
@@ -770,14 +770,10 @@ where
             (y + height) as f64,
         );
 
-        let mut node = Node::new(Role::Paragraph);
-
-        // TODO is the name likely different from the content?
-        node.set_label(self.fragment.to_string().into_boxed_str());
+        // A label gives its text to the button or other control it's in.
+        let mut node = Node::new(Role::Label);
+        node.set_value(self.fragment.to_string().into_boxed_str());
         node.set_bounds(bounds);
-
-        // TODO make this configurable
-        node.set_live(Live::Polite);
         A11yTree::leaf(node, self.id.clone())
     }
 
