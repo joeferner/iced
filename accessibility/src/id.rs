@@ -1,8 +1,10 @@
 //! Widget and Window IDs.
 
 use std::borrow::{self, Cow};
+use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::atomic::{self, AtomicU64};
+use std::sync::{Mutex, PoisonError};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum A11yId {
@@ -67,6 +69,8 @@ impl From<A11yId> for accesskit::NodeId {
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 static NEXT_WINDOW_ID: AtomicU64 = AtomicU64::new(1);
+/// The numbers of the custom ids, by name.
+static NAMED: Mutex<Option<HashMap<Cow<'static, str>, u64>>> = Mutex::new(None);
 
 /// The identifier of a generic widget.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -75,12 +79,32 @@ pub struct Id(pub Internal);
 impl Id {
     /// Creates a custom [`Id`].
     pub fn new(id: impl Into<borrow::Cow<'static, str>>) -> Self {
-        Self(Internal::Custom(Self::next(), id.into()))
+        let name = id.into();
+
+        Self(Internal::Custom(Self::named(&name), name))
     }
 
     /// resets the id counter
     pub fn reset() {
+        *NAMED.lock().unwrap_or_else(PoisonError::into_inner) = None;
         NEXT_ID.store(1, atomic::Ordering::Relaxed);
+    }
+
+    /// The number of a custom id: always the same for the same name.
+    ///
+    /// Views are rebuilt all the time, and their custom ids with them. The
+    /// number is the widget's node for assistive technologies: if it changed,
+    /// they would see the widget destroyed and another one take its place.
+    fn named(name: &Cow<'static, str>) -> u64 {
+        let mut named = NAMED.lock().unwrap_or_else(PoisonError::into_inner);
+        let named = named.get_or_insert_default();
+
+        if let Some(number) = named.get(name.as_ref()) {
+            return *number;
+        }
+        let number = Self::next();
+        let _ = named.insert(name.clone(), number);
+        number
     }
 
     fn next() -> u64 {
@@ -105,13 +129,13 @@ impl IdEq for Id {
 
 impl From<&'static str> for Id {
     fn from(value: &'static str) -> Self {
-        Id(Internal::Custom(Id::next(), Cow::Borrowed(value)))
+        Id::new(value)
     }
 }
 
 impl<'a> From<String> for Id {
     fn from(value: String) -> Self {
-        Id(Internal::Custom(Id::next(), Cow::Owned(value.to_string())))
+        Id::new(value)
     }
 }
 
@@ -224,5 +248,14 @@ mod tests {
         let b = Id::unique();
 
         assert_ne!(a, b);
+    }
+
+    #[test]
+    fn a_name_keeps_its_number() {
+        let number = |id: Id| u64::from(id);
+
+        assert_eq!(number(Id::new("a")), number(Id::from("a".to_owned())));
+        assert_ne!(number(Id::new("a")), number(Id::new("b")));
+        assert_ne!(number(Id::new("a")), number(Id::unique()));
     }
 }
