@@ -392,10 +392,19 @@ impl SctkEvent {
                         ),
                     ));
                 }
-                PointerEventKind::Leave { .. } => events.push((
-                    surface_ids.get(&variant.surface.id()).map(|id| id.inner()),
-                    iced_runtime::core::Event::Mouse(mouse::Event::CursorLeft),
-                )),
+                PointerEventKind::Leave { .. } => {
+                    let id = surface_ids
+                        .get(&variant.surface.id())
+                        .map(|id| id.inner());
+                    // Widgets look at the position too when they're drawn.
+                    if let Some(w) = id.and_then(|id| window_manager.get_mut(id)) {
+                        w.state.clear_cursor_pos();
+                    }
+                    events.push((
+                        id,
+                        iced_runtime::core::Event::Mouse(mouse::Event::CursorLeft),
+                    ))
+                }
                 PointerEventKind::Motion { .. } => {
                     let id = surface_ids
                         .get(&variant.surface.id())
