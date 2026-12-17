@@ -286,74 +286,40 @@ impl Tree {
         diff: impl Fn(&mut Tree, &mut T),
         new_state: impl Fn(&T) -> Self,
     ) {
-        if self.children.len() > new_children.len() {
-            self.children.truncate(new_children.len());
-        }
-
-        let children_len = self.children.len();
-        let (mut id_map, mut id_list): (
-            HashMap<String, &mut Tree>,
-            VecDeque<(usize, &mut Tree)>,
-        ) = self.children.iter_mut().enumerate().fold(
-            (HashMap::new(), VecDeque::with_capacity(children_len)),
-            |(mut id_map, mut id_list), (i, c)| {
-                if let Some(id) = c.id.as_ref() {
-                    if let Internal::Custom(_, ref name) = id.0 {
-                        let _ = id_map.insert(name.to_string(), c);
-                    } else {
-                        id_list.push_back((i, c));
-                    }
-                } else {
-                    id_list.push_back((i, c));
-                }
-                (id_map, id_list)
-            },
-        );
-
-        let mut new_trees: Vec<(Tree, usize)> =
-            Vec::with_capacity(new_children.len());
-        for (i, (new, new_id)) in
-            new_children.iter_mut().zip(new_ids.iter()).enumerate()
-        {
-            let child_state = if let Some(c) = new_id.as_ref().and_then(|id| {
-                if let Internal::Custom(_, ref name) = id.0 {
-                    id_map.remove(name.as_ref())
-                } else {
-                    None
-                }
-            }) {
-                c
-            } else if let Some(i) = {
-                let mut found = None;
-                for c_i in 0..id_list.len() {
-                    if id_list[c_i].0 == i {
-                        found = Some(c_i);
-                        break;
-                    }
-                    if i < c_i {
-                        break;
-                    }
-                }
-                found
-            } {
-                let c = id_list.remove(i).unwrap().1;
-                c
-            } else {
-                let mut my_new_state = new_state(new);
-                diff(&mut my_new_state, new);
-                new_trees.push((my_new_state, i));
-                continue;
-            };
-
-            diff(child_state, new);
-        }
-
-        for (new_tree, i) in new_trees {
-            if self.children.len() > i {
-                self.children[i] = new_tree;
-            } else {
-                self.children.push(new_tree);
+        let mut old: Vec<Option<Tree>> = mem::take(&mut self.children)
+            .into_iter()
+            .map(Some)
+            .collect();
+        let mut named: HashMap<String, VecDeque<usize>> = HashMap::new();
+        for (i, tree) in old.iter().enumerate() {
+            if let Some(Id(Internal::Custom(_, name))) =
+                tree.as_ref().and_then(|tree| tree.id.as_ref())
+            {
+                named.entry(name.to_string()).or_default().push_back(i);
             }
+        }
+        let is_named =
+            |tree: &Tree| matches!(tree.id, Some(Id(Internal::Custom(_, _))));
+
+        // Widgets find their tree by its index, so the trees have to be in
+        // the order of the new children.
+        for (i, (new, new_id)) in
+            new_children.iter_mut().zip(&new_ids).enumerate()
+        {
+            let with_its_name = match new_id {
+                Some(Id(Internal::Custom(_, name))) => named
+                    .get_mut(name.as_ref())
+                    .and_then(VecDeque::pop_front)
+                    .and_then(|old_i| old[old_i].take()),
+                _ => None,
+            };
+            let in_its_place =
+                || old.get_mut(i)?.take_if(|tree| !is_named(tree));
+            let mut tree = with_its_name
+                .or_else(in_its_place)
+                .unwrap_or_else(|| new_state(new));
+            diff(&mut tree, new);
+            self.children.push(tree);
         }
     }
 }
@@ -516,5 +482,49 @@ impl fmt::Debug for State {
             Self::None => write!(f, "State::None"),
             Self::Some(_) => write!(f, "State::Some"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Named or unnamed children, whose state is where they were first.
+    fn diff(parent: &mut Tree, names: &[&'static str]) {
+        let mut children: Vec<_> = names.iter().copied().enumerate().collect();
+        let id = |name: &'static str| (!name.is_empty()).then(|| Id::new(name));
+        let ids = names.iter().map(|name| id(name)).collect();
+        parent.diff_children_custom(
+            &mut children,
+            ids,
+            |_, _| {},
+            |(i, name)| Tree {
+                id: id(name),
+                state: State::new(*i),
+                ..Tree::empty()
+            },
+        );
+    }
+
+    fn states(parent: &Tree) -> Vec<usize> {
+        parent
+            .children
+            .iter()
+            .map(|child| *child.state.downcast_ref())
+            .collect()
+    }
+
+    #[test]
+    fn named_children_move_with_their_state() {
+        let mut parent = Tree::empty();
+        diff(&mut parent, &["search", "a", "b", "", "quit"]);
+        assert_eq!(states(&parent), [0, 1, 2, 3, 4]);
+        // The unnamed one is new: another was in its place.
+        diff(&mut parent, &["search", "b", "", "quit"]);
+        assert_eq!(states(&parent), [0, 2, 2, 4]);
+        diff(&mut parent, &["search", "a", "b", "", "quit"]);
+        assert_eq!(states(&parent), [0, 1, 2, 3, 4]);
+        diff(&mut parent, &[]);
+        assert!(parent.children.is_empty());
     }
 }
