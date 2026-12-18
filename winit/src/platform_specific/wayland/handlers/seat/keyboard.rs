@@ -55,7 +55,7 @@ impl KeyboardHandler for SctkState {
         _qh: &cctk::sctk::reexports::client::QueueHandle<Self>,
         keyboard: &cctk::sctk::reexports::client::protocol::wl_keyboard::WlKeyboard,
         surface: &cctk::sctk::reexports::client::protocol::wl_surface::WlSurface,
-        _serial: u32,
+        serial: u32,
         _raw: &[u32],
         keysyms: &[Keysym],
     ) {
@@ -81,6 +81,7 @@ impl KeyboardHandler for SctkState {
                 surface
             };
             _ = my_seat.kbd_focus.replace(surface.clone());
+            my_seat.last_kbd_enter = Some(serial);
             let modifiers = modifiers_from_keysyms(keysyms, my_seat._modifiers);
             my_seat._modifiers = modifiers;
 

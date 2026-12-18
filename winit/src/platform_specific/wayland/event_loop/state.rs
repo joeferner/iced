@@ -137,6 +137,10 @@ pub(crate) struct SctkSeat {
     pub(crate) kbd: Option<WlKeyboard>,
     pub(crate) kbd_focus: Option<WlSurface>,
     pub(crate) last_kbd_press: Option<(KeyEvent, u32)>,
+    /// The serial of the last keyboard enter. A compositor may give a
+    /// surface the keyboard so that it can open a popup with a grab, as a
+    /// shell does for a launcher's key that another surface had.
+    pub(crate) last_kbd_enter: Option<u32>,
     pub(crate) ptr: Option<ThemedPointer>,
     pub(crate) ptr_focus: Option<WlSurface>,
     pub(crate) last_ptr_press: Option<(u32, u32, u32)>, // (time, button, serial)
@@ -919,6 +923,7 @@ impl SctkState {
                             .and_then(|t| t.latest_down_serial())
                     })
                     .or_else(|| s.last_kbd_press.as_ref().map(|p| p.1))
+                    .or(s.last_kbd_enter)
                 {
                     popup.xdg_popup().grab(&s.seat, serial);
                 }
